@@ -1,0 +1,272 @@
+{
+    "name": "OpsOrchestrion - CI Failure Handler",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "ci-failure",
+                "responseMode": "responseNode",
+                "options": {}
+            },
+            "name": "Webhook - CI Failure",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ],
+            "webhookId": "ci-failure-webhook"
+        },
+        {
+            "parameters": {
+                "url": "http://localhost:8000/api/v1/events",
+                "authentication": "genericCredentialType",
+                "genericAuthType": "httpHeaderAuth",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "Content-Type",
+                            "value": "application/json"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "event_type",
+                            "value": "ci_failure"
+                        },
+                        {
+                            "name": "source",
+                            "value": "={{ $json.source }}"
+                        },
+                        {
+                            "name": "repo",
+                            "value": "={{ $json.repo }}"
+                        },
+                        {
+                            "name": "environment",
+                            "value": "={{ $json.environment }}"
+                        },
+                        {
+                            "name": "logs",
+                            "value": "={{ $json.logs }}"
+                        },
+                        {
+                            "name": "error_message",
+                            "value": "={{ $json.error_message }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "name": "Send to OpsOrchestrion API",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                450,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{ $json.status }}",
+                            "operation": "equals",
+                            "value2": "wait_approval"
+                        }
+                    ]
+                }
+            },
+            "name": "Check If Approval Needed",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                650,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "channel": "#devops-alerts",
+                "text": " *CI Failure Detected*\n\n*Repository:* {{ $json.repo }}\n*Environment:* {{ $json.environment }}\n*Root Cause:* {{ $json.root_cause }}\n*Recommended Action:* {{ $json.recommended_action }}\n*Risk Score:* {{ $json.risk_score }}/100\n\nApprove fix?",
+                "attachments": [],
+                "otherOptions": {
+                    "includeLinkToWorkflow": true
+                }
+            },
+            "name": "Send Slack Approval Request",
+            "type": "n8n-nodes-base.slack",
+            "typeVersion": 1,
+            "position": [
+                850,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "resume": "webhook",
+                "options": {
+                    "timeout": 3600
+                }
+            },
+            "name": "Wait for Approval",
+            "type": "n8n-nodes-base.wait",
+            "typeVersion": 1,
+            "position": [
+                1050,
+                200
+            ],
+            "webhookId": "approval-webhook"
+        },
+        {
+            "parameters": {
+                "url": "http://localhost:8000/api/v1/approvals",
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "event_id",
+                            "value": "={{ $json.event_id }}"
+                        },
+                        {
+                            "name": "approved",
+                            "value": "={{ $json.approved }}"
+                        },
+                        {
+                            "name": "approver",
+                            "value": "={{ $json.approver }}"
+                        },
+                        {
+                            "name": "comments",
+                            "value": "={{ $json.comments }}"
+                        }
+                    ]
+                }
+            },
+            "name": "Send Approval to API",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                1250,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "channel": "#devops-alerts",
+                "text": "✅ *CI Failure Resolved*\n\n*Repository:* {{ $json.repo }}\n*Action Taken:* {{ $json.action_taken }}\n*Status:* {{ $json.status }}\n*Verification:* {{ $json.verification_passed ? 'Passed' : 'Failed' }}"
+            },
+            "name": "Send Success Notification",
+            "type": "n8n-nodes-base.slack",
+            "typeVersion": 1,
+            "position": [
+                850,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={{ { \"status\": \"accepted\", \"event_id\": $json.event_id } }}"
+            },
+            "name": "Webhook Response",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                1050,
+                400
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook - CI Failure": {
+            "main": [
+                [
+                    {
+                        "node": "Send to OpsOrchestrion API",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Send to OpsOrchestrion API": {
+            "main": [
+                [
+                    {
+                        "node": "Check If Approval Needed",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Check If Approval Needed": {
+            "main": [
+                [
+                    {
+                        "node": "Send Slack Approval Request",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Send Success Notification",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Send Slack Approval Request": {
+            "main": [
+                [
+                    {
+                        "node": "Wait for Approval",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Wait for Approval": {
+            "main": [
+                [
+                    {
+                        "node": "Send Approval to API",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Send Approval to API": {
+            "main": [
+                [
+                    {
+                        "node": "Send Success Notification",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Send Success Notification": {
+            "main": [
+                [
+                    {
+                        "node": "Webhook Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}
